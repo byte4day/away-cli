@@ -84,3 +84,7 @@ Each permission request opens the paired self-chat bridge, forwards the project 
 ## Artwork
 
 The logo, banner and demo GIF in assets/ are generated from code. Run python3 assets/make_art.py assets to rebuild them (needs rsvg-convert and ffmpeg).
+
+## License
+
+MIT. See LICENSE.
