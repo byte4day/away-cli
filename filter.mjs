@@ -32,7 +32,7 @@ export function pollChoice(update, poll, peer, lid, self, since, seen, aggregate
   const k = update?.pollUpdateMessageKey
   if (!poll || !trusted(k, peer, lid, self, seen)) return
   const ms = Number(update.senderTimestampMs)
-  if (ms && (ms/1000 < since || Math.abs(Date.now()-ms) > 120000)) return
+  if (!Number.isFinite(ms) || ms <= 0 || ms/1000 < since || Math.abs(Date.now()-ms) > 120000) return
   const picked = aggregate({message: poll.message, pollUpdates: [update]})
     .slice(0, poll.verbs.length).flatMap((option, i) => option.voters.length ? [i] : [])
   if (picked.length !== 1) return   // a removed vote, or more than one option

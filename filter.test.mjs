@@ -63,6 +63,10 @@ assert.equal(command(msg,peer,'123@lid',false,now,seen),undefined)
   assert.equal(pollChoice(vote('v4',false),poll,peer,null,true,now,s,agg([0])),undefined)
   assert.equal(pollChoice(vote('v5',true,'x@s.whatsapp.net'),poll,peer,null,true,now,s,agg([0])),undefined)
   assert.equal(pollChoice(vote('v6'),undefined,peer,null,true,now,s,agg([0])),undefined)
+  for (const senderTimestampMs of [undefined, null, 0, 'bad', Infinity]) {
+    const invalid={...vote('invalid'),senderTimestampMs}
+    assert.equal(pollChoice(invalid,poll,peer,null,true,now,new Set(),agg([0])),undefined)
+  }
   const old=vote('v7'); old.senderTimestampMs=Date.now()-300000
   assert.equal(pollChoice(old,poll,peer,null,true,now,s,agg([0])),undefined)
   assert.equal(pollChoice(vote('v8'),poll,peer,null,true,now,s,agg([2])),'/always t')
