@@ -20,10 +20,10 @@ const quotes=new Map(), pending=new Set()
 const seen=new Set(), since=Math.floor(Date.now()/1000)
 const recent=[]
 // The live progress message: edited in place; WhatsApp allows edits for 15 minutes.
-let progress=null          // {key: Promise of the message key, at}
+let progress=null          // {key: delivered message key, at}
 const EDIT_WINDOW=13*60*1000
 const polls=new Map()      // poll message id -> {token, verbs, message}
-const cardSent=new Map()   // token -> unix seconds when its card was last delivered
+const cardSent=new Map()   // token -> unix seconds when its first card was delivered
 // A plain yes/no applies only when exactly one approval is open and its card went out first.
 const fallback=ts=>{
   if(pending.size!==1)return
@@ -33,10 +33,12 @@ const fallback=ts=>{
 }
 // Send texts and voice notes one at a time so they arrive in order.
 let outbox=Promise.resolve()
-const send=content=>{
+const send=(content,token)=>{
   const result=outbox.then(()=>{
-    if(!socket)throw Error('Not connected')
-    return socket.sendMessage(peer,content)
+    // An earlier send may have blocked until after the decision or timeout.
+    if(token && !pending.has(token))return
+    if(!socket || !connected)throw Error('Not connected')
+    return typeof content==='function' ? content(socket) : socket.sendMessage(peer,content)
   })
   outbox=result.catch(()=>{})
   return result
@@ -160,27 +162,38 @@ async function dispatch(job){
     if((job.type==='text' || job.type==='poll') && job.token)pending.add(job.token)
     if(!connected){
       // Only the newest progress state is worth sending after a reconnect.
-      if(job.type==='progress')for(let i=queue.length-1;i>=0;i--)if(queue[i].type==='progress')queue.splice(i,1)
+      if(job.type==='progress')for(let i=queue.length-1;i>=0;i--){
+        if(queue[i].type!=='progress')continue
+        if(queue[i].final)break
+        queue.splice(i,1)
+      }
       queue.push(job)
       return
     }
     if(job.type==='call')return await dial(job)
     if(job.type==='progress'){
-      const current=progress
-      if(job.final)progress=null
-      if(current && Date.now()-current.at<EDIT_WINDOW){
-        const key=await current.key     // waits if the first send is still in flight
-        if(key)return void await send({text:job.text,edit:key})
-      }
-      const sending=send({text:job.text})
-      const entry={at:Date.now(),key:sending.then(r=>r?.key,()=>undefined)}
-      if(!job.final)progress=entry
-      await sending
+      // Resolve the edit target inside the same FIFO as cards and answers.
+      await send(async s=>{
+        const current=progress
+        progress=null
+        if(current && Date.now()-current.at<EDIT_WINDOW){
+          try{
+            await s.sendMessage(peer,{text:job.text,edit:current.key})
+            if(!job.final)progress=current
+            return
+          }catch(err){
+            log(err)
+            if(s!==socket || !connected)return
+          }
+        }
+        const sent=await s.sendMessage(peer,{text:job.text})
+        if(!job.final && sent?.key)progress={at:Date.now(),key:sent.key}
+      })
       return
     }
     if(job.type==='poll'){
       if(job.token && !pending.has(job.token))return
-      const result=await send({poll:{name:job.name,values:job.options.map(o=>o[0]),selectableCount:1}})
+      const result=await send({poll:{name:job.name,values:job.options.map(o=>o[0]),selectableCount:1}},job.token)
       const id=result?.key?.id
       if(!id || !result.message)return
       if(job.token && !pending.has(job.token))return
@@ -193,12 +206,12 @@ async function dispatch(job){
     if(job.type==='audio'){
       if(job.token && !pending.has(job.token))return
       const audio=Buffer.from(job.audio,'base64')
-      await send({audio,mimetype:'audio/ogg; codecs=opus',ptt:true})
+      await send({audio,mimetype:'audio/ogg; codecs=opus',ptt:true},job.token)
     }else if(job.type==='text'){
-      const result=await send({text:job.text})
+      const result=await send({text:job.text},job.token)
       const id=result?.key?.id
-      if(job.token && pending.has(job.token)){
-        if(id)quotes.set(id,job.token)
+      if(id && job.token && pending.has(job.token)){
+        quotes.set(id,job.token)
         if(!cardSent.has(job.token))cardSent.set(job.token,Math.floor(Date.now()/1000))
       }
     }

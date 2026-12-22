@@ -71,3 +71,10 @@ assert.equal(command(msg,peer,'123@lid',false,now,seen),undefined)
   assert.equal(pollChoice(old,poll,peer,null,true,now,s,agg([0])),undefined)
   assert.equal(pollChoice(vote('v8'),poll,peer,null,true,now,s,agg([2])),'/always t')
 }
+
+// An explicit quote must never fall through to a different pending card.
+for (const [answer, expected] of [['yes','/approve'],['no','/deny']]) {
+  const reply={...msg,key:{id:'expired-'+answer,remoteJid:peer,fromMe:true},
+    message:{extendedTextMessage:{text:answer,contextInfo:{stanzaId:'expired'}}}}
+  assert.equal(command(reply,peer,null,true,now,seen,quotes,()=>'new-card'),expected)
+}

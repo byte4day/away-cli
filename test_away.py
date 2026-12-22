@@ -10,6 +10,78 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         s.ready=True
         return s
 
+    async def test_tool_input_ids_are_visible_and_part_of_the_rule(self):
+        s=self.session('claude')
+        def request(rid,session,item):
+            s.handle(dict(type='control_request',request_id=rid,request=dict(
+                subtype='can_use_tool',tool_name='Lookup',
+                input={'sessionId':session,'target':{'itemId':item}})))
+        request('a','first','one')
+        token=next(iter(s.pending))
+        self.assertIn('first',s.cards[token])
+        s.command('/always '+token)
+        request('b','first','two')
+        request('c','second','one')
+        self.assertEqual(len(s.pending),2)
+
+    async def test_no_reusable_rule_for_unspecified_actions(self):
+        for method,params in [
+            ('item/fileChange/requestApproval',{'itemId':'file-1'}),
+            ('item/commandExecution/requestApproval',{'reason':'run'}),
+            ('session/request_permission',dict(toolCall={'title':'run'},
+                options=[dict(kind='allow_once',optionId='one')]))]:
+            s=self.session('cursor' if method.startswith('session/') else 'codex')
+            s.handle(dict(id=1,method=method,params=params))
+            token=next(iter(s.pending))
+            s.command('/always '+token)
+            self.assertIn(token,s.pending)
+            self.assertFalse(s.always)
+
+    async def test_codex_rule_ignores_only_transport_ids(self):
+        s=self.session('codex')
+        def request(n,target):
+            s.handle(dict(id=n,method='item/commandExecution/requestApproval',
+                params=dict(command='run',itemId=str(n),extra={'itemId':target})))
+        request(1,'same')
+        s.command('/always '+next(iter(s.pending)))
+        request(2,'same')
+        self.assertFalse(s.pending)
+        request(3,'different')
+        self.assertTrue(s.pending)
+
+    async def test_cancelled_acp_prompt_is_not_a_success(self):
+        s=self.session('opencode')
+        s.command('/prompt test')
+        s.handle(dict(id=s.seq,result=dict(stopReason='cancelled')))
+        self.assertFalse(s.busy)
+        self.assertIn(b'Ended with a problem',s.bridge.stdin.getvalue())
+
+    async def test_malformed_prompt_reply_releases_session(self):
+        s=self.session('cursor')
+        s.command('/prompt test')
+        s.receive_event(dict(id=s.seq,result=None))
+        self.assertFalse(s.busy)
+        self.assertIsNone(s.push_handle)
+        self.assertFalse(s.requests)
+
+    async def test_startup_requires_a_session_id_before_prompting(self):
+        for name,method,result in [('codex','thread/start',{'thread':{}}),
+                                   ('cursor','session/new',{'sessionId':''})]:
+            s=self.session(name)
+            s.ready=False
+            s.args.task='review'
+            s.requests[1]=method
+            with self.assertRaisesRegex(RuntimeError,'No prompt sent'):
+                s.receive_event(dict(id=1,result=result))
+            self.assertFalse(s.ready)
+            self.assertFalse(s.agent.stdin.getvalue())
+
+    async def test_codex_turn_error_includes_reason(self):
+        s=self.session('codex')
+        s.handle(dict(method='turn/completed',params=dict(
+            turn=dict(status='failed',error=dict(message='model unavailable')))))
+        self.assertIn('model unavailable',s.last_answer)
+
     async def test_claude(self):
         s=self.session('claude')
         s.handle(dict(type='control_request',request_id='a',request=dict(subtype='can_use_tool',tool_name='Bash',input={'command':'ls'})))

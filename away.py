@@ -37,12 +37,9 @@ def clean(value):
                    else f'\\u{ord(c):04x}' for c in text)
     return text.replace(FENCE,"'"*3)
 
-def strip(value):
-    if isinstance(value,dict):
-        return {k:strip(v) for k,v in value.items() if k not in PLUMBING}
-    if isinstance(value,list):
-        return [strip(v) for v in value]
-    return value
+def action_fields(params):
+    """Only the outer protocol envelope contains disposable request IDs."""
+    return {k:v for k,v in params.items() if k not in PLUMBING}
 
 def label(key):
     words = ''.join(' '+c.lower() if c.isupper() else c for c in str(key)).replace('_',' ').strip()
@@ -50,7 +47,7 @@ def label(key):
 
 def view(title, data, known=()):
     """Turn a request into (title, fields): known keys first, then everything else."""
-    rest = {k:v for k,v in data.items() if k not in PLUMBING} if isinstance(data,dict) else {'request':data}
+    rest = data.copy() if isinstance(data,dict) else {'request':data}
     fields = [(name,rest.pop(key)) for name,key in known if key in rest]
     return title, fields+[(label(k),v) for k,v in rest.items()]
 
@@ -116,8 +113,9 @@ def tool_step(name, inp):
 def card(token, title, fields, timeout, chat):
     lines = [f'*Approval required* • {token}', f'*{clean(title)}*']
     for name,value in fields:
-        if value in (None,'',[],{}):
-            continue
+        name = clean(name)
+        if value == '':
+            value = '""'
         text = clean(value)
         if '\n' in text or '`' in text or len(text)>60:
             lines.append(f'_{name}:_\n{FENCE}{text}{FENCE}')
@@ -140,7 +138,7 @@ def recorded_alert(path=None):
         chosen = Path(path).expanduser()
         if not chosen.is_file():
             raise RuntimeError(f'Alert recording not found: {chosen}')
-        return chosen
+        return chosen.resolve()
     return next((STATE/f'alert.{ext}' for ext in RECORDING_TYPES if (STATE/f'alert.{ext}').is_file()),None)
 
 async def clip_seconds(path):
@@ -427,7 +425,7 @@ class Session:
         self.pending[token] = (key,yes,no,timer)
         title, fields = shown or view('Approve this action',details)
         text = card(token,title,fields,self.args.timeout,bool(self.bridge))
-        rule = json.dumps(strip(details),sort_keys=True,ensure_ascii=True) if always and yes else None
+        rule = json.dumps(details,sort_keys=True,ensure_ascii=True) if always and yes else None
         self.offers[token], self.titles[token] = rule, clean(title)
         if len(json.dumps(details,ensure_ascii=True))>3000 or len(self.prefix+text)>3600 or not yes:
             return self.decide(token,False,'Cannot safely display or approve this action. ')
@@ -464,14 +462,13 @@ class Session:
         key,yes,no,_ = self.pending[token]
         title = self.titles.get(token,'')
         self.retire(token)
-        self.titles[token] = title
         result = yes if allow else no
         if self.name=='claude':
             response=dict(type='control_response',response=dict(subtype='success',request_id=key,response=result))
         else:
             response=dict(jsonrpc='2.0',id=key,result=result)
         write(self.agent,response)
-        self.step_done('approval:'+token,allow,('Approved: ' if allow else 'Denied: ')+self.titles.pop(token,''))
+        self.step_done('approval:'+token,allow,('Approved: ' if allow else 'Denied: ')+title)
         self.notify(reason+('Approval sent ' if allow else 'Denial sent ')+token)
 
     def finish(self, text, ok=True):
@@ -497,7 +494,7 @@ class Session:
                 if r['subtype']=='can_use_tool':
                     self.ask(e['request_id'],[r['tool_name'],r['input']],
                         dict(behavior='allow',updatedInput=r['input']),dict(behavior='deny',message='Denied by Away'),
-                        tool_view(r['tool_name'],r['input']),always=True)
+                        tool_view(r['tool_name'],r['input']),always=bool(r['input']))
                 else:
                     write(self.agent,dict(type='control_response',response=dict(subtype='error',request_id=e['request_id'],error='Unsupported')))
             elif e.get('type')=='control_cancel_request':
@@ -521,25 +518,27 @@ class Session:
             return
         if m and key is not None:
             if m in ('item/commandExecution/requestApproval','item/fileChange/requestApproval'):
-                shown = (view('Run a command',p,[('Command','command'),('Folder','cwd'),('Why','reason')])
+                action = action_fields(p)
+                shown = (view('Run a command',action,[('Command','command'),('Folder','cwd'),('Why','reason')])
                          if 'commandExecution' in m else
-                         view('Change files',p,[('Why','reason'),('Root access (always denied)','grantRoot')]))
-                self.ask(key,[m,p],None if p.get('grantRoot') else dict(decision='accept'),dict(decision='decline'),shown,
-                         always=True)
+                         view('Change files',action,[('Why','reason'),('Root access (always denied)','grantRoot')]))
+                self.ask(key,[m,action],None if p.get('grantRoot') else dict(decision='accept'),dict(decision='decline'),shown,
+                         always=('commandExecution' in m and isinstance(p.get('command'),str)
+                                 and bool(p['command'].strip())))
             elif m=='item/permissions/requestApproval':
                 self.ask(key,[m,'Scope: current turn',p],dict(permissions=p['permissions'],scope='turn'),dict(permissions={},scope='turn'),
-                         view('Grant extra permissions for this turn only',p,[('Permissions','permissions'),('Why','reason')]))
+                         view('Grant extra permissions for this turn only',action_fields(p),[('Permissions','permissions'),('Why','reason')]))
             elif m=='session/request_permission':
                 def option(kind):
                     for opt in p['options']:
                         if opt['kind']==kind:
                             return dict(outcome=dict(outcome='selected',optionId=opt['optionId']))
-                call=p['toolCall']
+                call=action_fields(p['toolCall'])
                 title=' · '.join(str(x) for x in (call.get('title'),call.get('kind')) if x) or 'Use a tool'
                 name,fields=view(title,{k:v for k,v in call.items() if k not in ('title','kind')},
                                  [('Input','rawInput'),('Files','locations')])
                 self.ask(key,call,option('allow_once'),option('reject_once') or dict(outcome=dict(outcome='cancelled')),(name,fields),
-                         always=True)
+                         always=bool(call.get('rawInput')))
             else:
                 write(self.agent,dict(jsonrpc='2.0',id=key,error=dict(code=-32601,message='Unsupported request')))
             return
@@ -568,8 +567,10 @@ class Session:
         elif m=='turn/completed':
             t=p.get('turn') or {}
             status=str(t.get('status') or 'completed')
-            self.finish(status+'\n'+self.answer,status=='completed')
-            self.answer=''
+            detail=t.get('error')
+            if isinstance(detail,dict):
+                detail=detail.get('message')
+            self.finish('\n'.join(filter(None,[status,str(detail or ''),self.answer])),status=='completed')
         elif key in self.requests:
             method=self.requests.pop(key)
             if 'error' in e:
@@ -586,7 +587,11 @@ class Session:
                 if not self.ready:
                     raise RuntimeError(f'{self.name} startup failed: {e["error"]}'+startup_hint(self.name,e['error']))
                 return self.finish(str(e['error']),False)
-            r=e['result']
+            r=e.get('result')
+            if not isinstance(r,dict):
+                if not self.ready:
+                    raise RuntimeError(f'{self.name} returned an invalid {method} response.')
+                return self.finish(f'Invalid {method} response. Check the agent before retrying.',False)
             if method=='initialize':
                 if self.name in ACP:
                     self.new_cursor_session()
@@ -594,11 +599,18 @@ class Session:
                     write(self.agent,dict(jsonrpc='2.0',method='initialized'))
                     self.rpc('thread/start',cwd=os.getcwd(),approvalPolicy='on-request',sandbox='workspace-write')
             elif method in ('thread/start','session/new'):
-                self.sid=r['sessionId'] if self.name in ACP else r['thread']['id']
+                session=r if self.name in ACP else r.get('thread')
+                sid=session.get('sessionId' if self.name in ACP else 'id') if isinstance(session,dict) else None
+                if not isinstance(sid,str) or not sid.strip():
+                    raise RuntimeError(f'{self.name} returned no session ID. No prompt sent.')
+                self.sid=sid
                 self.connected()
             elif method=='session/prompt':
-                self.finish(self.answer or r.get('stopReason'))
-                self.answer=''
+                reason=r.get('stopReason')
+                if reason=='end_turn':
+                    self.finish(self.answer or reason)
+                else:
+                    self.finish(f'Prompt stopped ({reason or "unknown reason"}).\n'+self.answer,False)
 
     def receive_event(self, e):
         """Handle one agent message. A malformed one is reported and refused, never fatal."""
@@ -650,6 +662,7 @@ class Session:
     def cancel(self, key):
         for token,req in list(self.pending.items()):
             if req[0]==key:
+                self.step_done('approval:'+token,False,'Approval cancelled: '+self.titles[token])
                 self.retire(token)
 
     def new_cursor_session(self):
@@ -760,18 +773,24 @@ async def stop_process(proc, graceful=False):
         pass
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('agent',choices=COMMANDS)
-    parser.add_argument('task',nargs='?',default='')
-    parser.add_argument('--owner',default='self')
-    parser.add_argument('--local',action='store_true')
-    parser.add_argument('--call-after',type=int,default=0)
-    parser.add_argument('--timeout',type=int,default=900)
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('agent',choices=COMMANDS,help='use check for a fixed pwd approval test')
+    parser.add_argument('task',nargs='?',default='',help='initial prompt after startup')
+    parser.add_argument('--owner',default='self',help='self or the owner number in international digits')
+    parser.add_argument('--local',action='store_true',help='read commands from the terminal without WhatsApp')
+    parser.add_argument('--call-after',type=int,default=0,help='seconds before calling the owner (0 disables calls)')
+    parser.add_argument('--timeout',type=int,default=900,help='seconds to wait before denying a request (default 900)')
     parser.add_argument('--alert-audio',metavar='FILE',
                         help='a recording to play on calls and approval voice notes (default: ~/.local/share/away/alert.*)')
     a=parser.parse_intermixed_args()
     if a.agent=='check':
         a.task='connection test'
+    if a.timeout<=0:
+        parser.error('--timeout must be a positive number of seconds.')
+    try:
+        time.localtime(time.time()+a.timeout)
+    except (OverflowError,OSError,ValueError):
+        parser.error('--timeout is too large to display an expiry time.')
     if not 0<=a.call_after<a.timeout or (a.call_after and (a.owner=='self' or a.local)):
         parser.error('Calls need a separate --owner number and a delay below --timeout.')
     if not a.local:

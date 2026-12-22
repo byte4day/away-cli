@@ -96,3 +96,51 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn(b'answered. Playing the alert.',err)
             self.assertIn(b'Ran pwd successfully',out)
             self.assertCountEqual((root/'trace').read_text().split(),['OggS','15551234567@s.whatsapp.net','RIFF','hung-up','poll:3','done:edited'])
+
+@unittest.skipUnless(shutil.which('node'), 'Node unavailable')
+class OutboxTest(unittest.IsolatedAsyncioTestCase):
+    async def test_cancelled_messages_and_progress_order(self):
+        """Block the first send while the controller queues and retires a card."""
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            for name in ('bridge.mjs','filter.mjs'):
+                shutil.copy(Path(__file__).with_name(name),root)
+            slow=SOCKET.split('    async sendMessage')[0]+"""
+    async sendMessage(jid,msg){
+      if(msg.text==='start')await new Promise(r=>setTimeout(r,100))
+      appendFileSync('trace',(msg.edit?'edit ':'')+(msg.text||'poll')+'\\n')
+      return {key:{id:msg.text},message:{}}
+    }
+  }
+}
+"""
+            for name,src in {'baileys':slow,'pino':'export default ()=>({})',
+                             'qrcode-terminal':'export default {}'}.items():
+                pkg=root/'node_modules'/name
+                pkg.mkdir(parents=True)
+                (pkg/'package.json').write_text(json.dumps({'type':'module','main':'index.js'}))
+                (pkg/'index.js').write_text(src)
+            proc=await asyncio.create_subprocess_exec('node','bridge.mjs','15551234567',
+                cwd=root,env={**os.environ,'HOME':folder},stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
+            try:
+                ready=await asyncio.wait_for(proc.stdout.readline(),5)
+                self.assertEqual(json.loads(ready)['type'],'ready')
+                jobs=[
+                    dict(type='progress',text='start'),
+                    dict(type='text',token='old',text='stale'),
+                    dict(type='poll',token='old',name='decision',options=[['yes','/approve old']]),
+                    dict(type='cancel',token='old'),
+                    dict(type='progress',text='done',final=True),
+                    dict(type='text',text='answer'),
+                    dict(type='progress',text='next'),
+                ]
+                data=''.join(json.dumps(job)+'\n' for job in jobs).encode()
+                _,err=await asyncio.wait_for(proc.communicate(data),5)
+                self.assertEqual(proc.returncode,0,err)
+                self.assertEqual((root/'trace').read_text().splitlines(),
+                                 ['start','edit done','answer','next'])
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()

@@ -9,7 +9,13 @@ async def smoke(name):
     try:
         async with a.timeout(70):
             while line:=await child.stdout.readline():
-                if b'Ready.' in line:
+                if name=='check':
+                    # The probe starts a turn immediately, so /status reports working.
+                    if b'Approval required' in line:
+                        child.stdin.write(b'/deny '+line.split()[-1]+b'\n')
+                    if b'Command skipped' not in line:
+                        continue
+                if name=='check' or b'Ready.' in line:
                     child.stdin.write(b'/status\n/stop\n')
                     out=await child.stdout.read()
                     if b'ready' in out and await child.wait()==0:

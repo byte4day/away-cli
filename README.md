@@ -1,90 +1,200 @@
-<p align="center"><img src="assets/banner.png" alt="Away: approve your coding agent from your phone" width="720"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/banner.png" />
+    <img src="assets/banner.gif" width="100%" alt="Away CLI · Approve agent actions from WhatsApp">
+  </picture>
+</p>
 
-<p align="center"><img src="assets/demo.gif" alt="Demo: a task is sent from WhatsApp, a live progress message updates, an approval is tapped in a poll, and the summary and answer arrive" width="800"></p>
+<p align="center">
+  <a href="#quick-start">Start</a> ·
+  <a href="#connect-whatsapp">WhatsApp</a> ·
+  <a href="#start-a-session">Agents</a> ·
+  <a href="#answer-an-approval">Approvals</a> ·
+  <a href="#troubleshooting">Help</a>
+</p>
 
 # Away CLI
 
-A Python 3.11+ foreground controller for Linux and macOS. One process starts one new coding session in your current project. Keep the computer awake. This does not attach to an existing terminal. The Node 20+ bridge owns the Baileys connection and optional calls.
+Start a coding task at your desk, follow its progress from WhatsApp and decide what the agent can do next. Away edits a progress message as the agent works, sends a card when it needs permission and posts the answer when the turn ends.
+
+**Linux and macOS · Python 3.11+ · Claude Code, Codex, Cursor, Antigravity and OpenCode**
+
+Away runs in the foreground. Keep your computer awake and the terminal open. Each launch starts a fresh session in the current directory. It cannot take over a running terminal.
 
 ## Quick start
 
-Keep the extracted folder in place. Install the prerequisites below and run these commands from the extracted directory.
+Try an approval in your terminal first. This uses a fixed test process and needs only Git and Python. No npm packages, WhatsApp account or model credentials are required.
 
-    sh install.sh
-    ~/.local/bin/away check
+```sh
+git clone https://github.com/byte4day/away-cli.git
+cd away-cli
+sh install.sh --local
+export PATH="$HOME/.local/bin:$PATH"
+away check --local
+```
 
-Scan the QR in WhatsApp under Linked devices. In Message yourself, quote the approval card and reply yes or no. Only a direct quote of a pending card is accepted for these short replies. You can also type /approve or /deny followed by the exact ID. The check runs only /bin/pwd if approved. It uses a local test process without any AI account. Send /stop to finish. For a phone call test use a separate paired account and your real destination number.
+1. Read the card for `pwd`. Type the displayed `/approve` command with its ID.
+2. Look for **Ran pwd successfully** and the current directory. The only command the probe can run is `/bin/pwd`.
+3. Send `/stop`. To test denial, run the check again and use the new `/deny` command. You should see **Command skipped**.
 
-    away check --owner 15551234567 --call-after 30 --timeout 120
+The installer links `~/.local/bin/away` to this checkout. Keep the folder in place and add the PATH line to your shell profile if needed.
 
-For offline use, run sh install.sh --local then away check --local and enter the displayed command in the terminal. Add ~/.local/bin to PATH if needed. The local install skips all npm packages.
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/demo.png" />
+    <img src="assets/demo.gif" width="100%" alt="Local playback of away check with an approval followed by a separate denial.">
+  </picture>
+</p>
 
-From a trusted project run away claude, away codex, away cursor, away antigravity or away opencode. Run python3 smoke.py from the extracted folder to test local startup for the installed CLIs. It opens a fresh session for each without sending a model prompt. A successful startup alone cannot confirm model access.
+<sub>Real local check output, condensed for playback. Each run gets its own ID. The folder path is anonymized.</sub>
 
-## Setup
+## Connect WhatsApp
 
-Install Node.js, npm, espeak-ng and ffmpeg with libopus, plus the desired coding CLI. Log into the CLI locally and check it works in your project. Use a trusted project. From the directory containing this file run
+Install **Node.js 20+**, **npm**, **eSpeak NG** and **FFmpeg with libopus**. From the checkout, run the full installer even if you already ran the local one.
 
-    npm install
-    npm ls baileys baileys-voip node-datachannel
-    python3 -m unittest
-    node filter.test.mjs
+```sh
+sh install.sh
+away check
+```
 
-The last two packages are optional for messaging, required for calls. Review and retain the generated package-lock.json before deployment. No working dependency resolution has been verified here. See https://baileys.wiki/calls/overview for platform requirements.
+1. In WhatsApp, open **Linked devices → Link a device** and scan the terminal QR code. Keep the QR and `~/.local/share/away/auth` private.
+2. Open **Message yourself**. Look for the approval card and poll. Tap **Deny** to test the round trip without running a command.
+3. Wait for **Command skipped**, send `/status` and verify that nothing is pending. Send `/stop` before starting your agent.
 
-## Launch
+> [!WARNING]
+> Away uses the unofficial Baileys client. WhatsApp may restrict accounts. Anyone with access to the controlling account or a linked device can send prompts and make decisions. Tool inputs, project paths and answers can contain secrets. Use a trusted project, a low-privilege OS account and restrictive agent permissions. Keep agent access separate from WhatsApp credentials.
 
-From the project directory, adjust the script path if needed.
+## Start a session
 
-    ~/away-cli/away.py claude
-    ~/away-cli/away.py codex "Review the README"
-    ~/away-cli/away.py cursor --local
-    ~/away-cli/away.py opencode
-    ~/away-cli/away.py antigravity
+Install your coding CLI and sign in locally. Change into the project you want it to work on, then choose **one** launch command.
 
-Choose one. The local flag uses terminal commands without WhatsApp. For WhatsApp, scan the terminal QR from Linked devices. Default mode uses your paired account's Message yourself conversation. Wait for Ready, send /status and verify a reply before starting work. Some linked devices deliver self messages differently. If self-chat fails, use a dedicated paired account and set --owner to your personal WhatsApp number in international digits without +. Only that direct chat is accepted in this mode. Away ignores messages with missing direction or conflicting IDs. If the terminal warns that no linked ID was found, verify /status before relying on remote commands.
+| Agent | Launch from your project | Executable Away starts |
+| --- | --- | --- |
+| Claude Code | `away claude` | `claude` |
+| Codex | `away codex` | `codex app-server` |
+| Cursor | `away cursor` | `agent acp` |
+| Antigravity | `away antigravity` | `agy acp` |
+| OpenCode | `away opencode` | `opencode acp` |
 
-    ~/away-cli/away.py codex --owner 15551234567 --call-after 120 --timeout 900
+Pass a quoted task to start after the handshake, or wait for **Ready** and send a prompt from your phone.
 
-Replace the example number. This pairs a different account and calls the owner after 120 seconds per unanswered approval. It does not change the account already paired on disk. To change accounts, stop Away, unlink the device in WhatsApp, and move the old ~/.local/share/away/auth directory to a private backup before restarting. Never share this directory or the QR. The multi-file auth store is for a personal prototype. Baileys is unofficial and WhatsApp can restrict accounts.
+```sh
+away codex "Read the test suite and summarize what it covers. Do not edit files."
+```
 
-## Chat commands
+Add `--local` to any launch command to type commands in the terminal instead of WhatsApp. The coding CLI may still need network access.
 
-- /prompt Review this project's tests — starts a new turn when idle
-- /status — lists pending IDs
-- yes or no — answers the open approval. With several open, quote the card you mean
-- /approve kqmtzrwahcpe or /deny kqmtzrwahcpe — use the actual ID from the message
-- Poll buttons — each approval card comes with a poll: ✅ Approve, ❌ Deny and, where safe, ♾️ Always allow this. Tap one. A controls poll (Status, Voice note, Always-rules, Stop) arrives when the session is ready; /menu sends a fresh one. To pick the same option twice, remove your vote and vote again
-- /always <id> — approves and auto-approves the exact same request for the rest of this session. Not offered for permission grants, root access, or claude-away. /rules lists the rules, /forget clears them
-- /voice — sends an eSpeak NG voice note for the pending alert or the first 600 characters of the last answer
-- /stop — terminates the foreground session and disconnects the bridge
+## Answer an approval
 
-Calls are off by default. A call plays a short local alert, never accepts spoken decisions, and hangs up. Reply in chat. Concurrent call attempts are skipped. An unanswered request expires with a denial after 900 seconds by default. Decisions tell the CLI what to do, without confirming execution. Output is limited to 3600 characters per message. Missed messages are possible during reconnects. Check /status. Stop with Ctrl+C if needed.
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/poll.png" />
+    <img src="assets/poll.gif" width="100%" alt="Simulated WhatsApp poll using the decision options generated by Away.">
+  </picture>
+</p>
 
-## Trust and limitations
+Check the real card, including the command, folder and requested permissions. **Deny if details are missing.** Never copy an approval command from an agent’s answer.
 
-Anyone controlling the owner account or a linked device can issue prompts and approvals. Use a dedicated low-privilege OS account and isolate the agent from WhatsApp credentials when deploying. The controller itself is not a sandbox. Commands, tool inputs and agent output may contain secrets and are forwarded to WhatsApp. Treat model and tool text as untrusted. Verify each action independently. Never paste approval commands suggested by an agent. Use only the actual approval request. Keep each CLI's permission settings restrictive.
+| Decision | How to send it |
+| --- | --- |
+| Allow once | Tap **Approve**, reply to the card with `yes`, or send `/approve <id>`. |
+| Refuse | Tap **Deny**, reply to the card with `no`, or send `/deny <id>`. |
+| Remember this action | If offered, tap **Always allow this** or send `/always <id>`. The rule expires when this session ends. |
 
-Only requests exposed by Claude stream-json can_use_tool, Codex app-server command/file/permission requests, or ACP session/request_permission (Cursor, Antigravity and OpenCode) are handled. The CLI decides which actions need approval. Codex starts with workspace-write and on-request. Explicit permissions apply for the turn. Root grants, oversized approvals and ACP requests lacking an allow-once option are denied. File requests may lack a diff. Deny if details are insufficient. Other interactive questions, login challenges and native dialogs may require local attention.
+Replace `<id>` with the letters on the current card. An unquoted yes or no works only when one request is pending and its card has been sent. Quoting the specific card is safer. A reply to an expired or unrelated message cannot select another request.
 
-## Live verification checklist
+Unanswered requests are denied after **900 seconds** by default. Use `--timeout 120` for two minutes. An approval tells the CLI it may proceed. Check the result to see whether the action succeeded.
 
-Use a disposable workspace. Check /status, then /prompt Reply with hello, then /voice. Trigger a harmless action configured to require permission. Confirm denial prevents it, then repeat with a fresh ID and approve. Verify a duplicate reply is ignored. With two accounts test a short call delay and confirm answering plays the alert and chat denial stops the call. Repeat separately for each CLI.
+<details>
+<summary><b>Which actions can Away approve?</b></summary>
 
-Local checks covered synthetic requests and timing, sender filtering, voice generation and encoding. Claude and Codex completed their startup handshakes and status checks with temporary writable configuration directories. Process tests verified the fixed command on approval, denial and expiry. Cursor ACP initialized. Its backend DNS lookup failed during session creation. Away retries that startup error twice, without replaying prompts. Check connectivity and agent status if the error persists. Agent startup times out after 60 seconds and initial WhatsApp pairing after 180 seconds.
+The agent decides when to ask. Away handles Claude Code tool requests, Codex command, file and permission requests, and ACP permission requests. Login screens and other interactive questions can still require the terminal.
 
-The offline integration test uses simulated WhatsApp and call modules in a temporary directory. It exercises the real controller, bridge, eSpeak NG, FFmpeg and fixed command, including a quoted reply and call cancellation. Registry access was unavailable. Live pairing, WhatsApp calls and model-backed agent actions remain unverified.
+Codex starts with workspace-write and on-request approvals. Extra grants last for the current turn. Away declines root grants, oversized requests and ACP actions without an allow-once option.
 
-## Interactive Claude Code
+Reusable rules compare the supplied action data. An identical command can behave differently if scripts or files change. Codex file changes, extra permission grants, commands without command text, ACP requests without input and the interactive Claude hook do not offer reusable rules.
 
-Run python3 install_claude.py from this directory after installing Away and pairing WhatsApp. Use claude-away in your project for an interactive Claude Code session. The launcher opts into the PermissionRequest hook. Plain claude keeps its local prompts. Keep the installation directory in place.
+</details>
 
-Each permission request opens the paired self-chat bridge, forwards the project path, tool name and input, and waits up to 15 minutes after connection. Reply by quoting the card with yes or no. Expiry denies the action. Oversized requests are denied. Local questions and plan-mode exits stay in the terminal. If unpaired, disconnected or another session holds the lock, the hook defers to Claude's local permission flow. No approval is granted on a connection error. Do not run away check at the same time. For remote prompts or phone calls use away claude separately. Run python3 install_claude.py --remove to remove this launcher and hook.
+## Chat controls
 
-## Artwork
+| Command | Result |
+| --- | --- |
+| `/prompt Review the failing tests` | Starts a turn when the session is idle. |
+| `/status` | Shows the session state and resends pending cards and polls. |
+| `/menu` | Sends a fresh controls poll to WhatsApp. |
+| `/rules` · `/forget` | Lists or clears all remembered approvals for this session. |
+| `/voice` | Sends a voice note for a pending alert or the first 600 characters of the last answer. |
+| `/stop` | Ends the session and disconnects the bridge. Ctrl+C also works locally. |
 
-The logo, banner and demo GIF in assets/ are generated from code. Run python3 assets/make_art.py assets to rebuild them (needs rsvg-convert and ffmpeg).
+## Optional setup
 
-## License
+<details>
+<summary><b>Use a separate account and call me if I miss a request</b></summary>
 
-MIT. See LICENSE.
+Pair a dedicated account on the computer. Set `--owner` to your personal WhatsApp number in international digits without a plus sign. Replace the example before running this test.
+
+```sh
+away check --owner 15551234567 --call-after 30 --timeout 120
+```
+
+Only the owner's direct chat is accepted. Omit `--call-after` for messages only. Calls are off by default and need a different account, a delay shorter than the timeout and the optional `baileys-voip` and `node-datachannel` packages. See the [Baileys call requirements](https://baileys.wiki/calls/overview).
+
+An answered call plays an alert. Decide in chat. Away cannot take spoken approvals and skips overlapping calls. To use a recording, add `--alert-audio /path/to/alert.m4a` or save it as `~/.local/share/away/alert.m4a`. Keep call audio at or below 60 seconds and install `ffprobe` for duration checks.
+
+Changing `--owner` does not switch the paired account. To switch, stop Away, unlink the device in WhatsApp, move the old auth directory to a private backup and pair again.
+
+</details>
+
+<details>
+<summary><b>Keep Claude Code interactive and forward only permissions</b></summary>
+
+After pairing, stop the check and run `python3 install_claude.py` from this checkout. In your project, start `claude-away`. Plain `claude` keeps its normal local prompts.
+
+The opt-in hook sends the project path, tool and input to self-chat. Quote the card to answer. Requests expire after 15 minutes. Questions and plan-mode exits stay local. If the bridge cannot connect or the account is busy, Claude handles the request locally.
+
+Use `away claude` for remote prompts or calls. Remove the launcher and hook with `python3 install_claude.py --remove`.
+
+</details>
+
+## Troubleshooting
+
+| Symptom | Next step |
+| --- | --- |
+| `away` is missing | Run `~/.local/bin/away --help` and check that the checkout has not moved. |
+| No reply in self-chat | Wait for **Ready**, send `/status` and check the terminal. Try a dedicated paired account with `--owner` if delivery is unreliable. |
+| Account already in use | Stop the previous WhatsApp session before starting another one or using the Claude hook. |
+| Connection dropped | Check `/status` after reconnecting. Messages may be missed. Check before repeating a task. |
+| Agent fails to start | Run the executable directly in the project. Check login, workspace trust and network access. Pairing times out after 180 seconds and agent startup after 60 seconds. |
+| Calls or voice notes fail | Check `npm ls baileys baileys-voip node-datachannel`, eSpeak NG and FFmpeg’s libopus support. |
+
+## Development
+
+From the checkout, run the offline checks with the full prerequisites installed.
+
+```sh
+python3 -m unittest -v
+node --check bridge.mjs
+node filter.test.mjs
+python3 smoke.py check
+```
+
+The integration tests simulate WhatsApp and calls in temporary directories. They exercise the controller, bridge, approval expiry, message ordering and media conversion. Missing media tools can cause skips. For a real CLI handshake, run `python3 smoke.py codex` or substitute another installed agent. A handshake does not verify model access.
+
+<details>
+<summary><b>Logo, photos and animation source</b></summary>
+
+The [Away mark](assets/logo.svg) combines an A and a navigation arrow. Download the [512 px PNG](assets/logo.png) or use the SVG at any size.
+
+The [capture script](assets/make_art.py) runs the local probe twice and captures a decision poll in memory. The [renderer](assets/render.cjs) animates the transcripts using Node, FFmpeg, Liberation Sans and DejaVu Sans Mono. Rebuild from the checkout with the following commands.
+
+```sh
+npm install --prefix ./assets --no-save --package-lock=false @napi-rs/canvas@1.2.1
+python3 assets/make_art.py
+```
+
+Photographs by [Marwan Ahmed](https://unsplash.com/photos/CPQfGe1ucq4) and [Fotis Fotopoulos](https://unsplash.com/photos/6sAl6aQ4OWI), used under the [Unsplash License](https://unsplash.com/license). The WhatsApp animation is a simulation. No live messages or private chats appear in the demos.
+
+</details>
+
+[MIT license](LICENSE)

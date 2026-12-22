@@ -8,7 +8,7 @@ export function trusted(k, peer, lid, self, seen) {
 
 // fallback(ts) names the single approval a plain yes/no can safely mean, or nothing.
 export function command(msg, peer, lid, self, since, seen, quotes=new Map(), fallback=()=>undefined) {
-  const k = msg.key
+  const k = msg?.key
   if (!trusted(k, peer, lid, self, seen)) return
   const ts = Number(msg.messageTimestamp)
   if (!Number.isFinite(ts) || ts < since || Math.abs(Date.now()/1000-ts)>120) return
@@ -18,7 +18,8 @@ export function command(msg, peer, lid, self, since, seen, quotes=new Map(), fal
     const ref=msg.message?.extendedTextMessage?.contextInfo?.stanzaId
     const answer=text.trim().toLowerCase().replace(/[.!]+$/,'')
     if (!/^(yes|y|no|n)$/.test(answer)) return
-    const token=(ref && quotes.get(ref)) || fallback(ts)
+    // A stale or unrelated quote is never an answer to another card.
+    const token=ref == null ? fallback(ts) : quotes.get(ref)
     // Without a token the controller explains how to answer instead of guessing.
     text=(answer[0]==='y'?'/approve':'/deny')+(token?' '+token:'')
   }
