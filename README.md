@@ -26,7 +26,7 @@ Away runs in the foreground. Keep your computer awake and the terminal open. Eac
 Try an approval in your terminal first. This uses a fixed test process and needs only Git and Python. No npm packages, WhatsApp account or model credentials are required.
 
 ```sh
-git clone https://github.com/byte4day/away-cli.git
+git clone https://github.com/numancli/away-cli.git
 cd away-cli
 sh install.sh --local
 export PATH="$HOME/.local/bin:$PATH"
